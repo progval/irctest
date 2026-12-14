@@ -359,6 +359,7 @@ class WebsocketTestCase(cases.BaseServerTestCase):
         )
 
         self.sendLine(1, "PRIVMSG web :hello")
+        self.getMessages(1)  # synchronize
         msg = self.getMessage(2)
         self.assertMessageMatch(
             msg,
