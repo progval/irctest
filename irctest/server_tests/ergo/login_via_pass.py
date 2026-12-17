@@ -1,15 +1,6 @@
 """
 `Ergo <https://ergo.chat/>`_-specific tests for logging into accounts via
-the PASS (server password) command, as configured by
-``accounts.login-via-pass-command``.
-
-The supported values are:
-
-* ``true``: the client sends ``PASS accountname:accountpassword``
-* ``user``: the client sends ``PASS accountpassword`` and the account name
-  as the username on the USER line
-* ``nick``: the client sends ``PASS accountpassword`` and the account name
-  as the nickname on the NICK line
+the PASS (server password) command.
 """
 
 from typing import Any, List, Optional
@@ -23,6 +14,15 @@ PASSWORD = "sesame-open-up"
 
 
 def _config(value: Any) -> cases.TestCaseControllerConfig:
+    """The supported values of `accounts.login-via-pass-command` are:
+
+    * ``true``: the client sends ``PASS accountname:accountpassword``
+    * ``user``: the client sends ``PASS accountpassword`` and the account name
+      as the username on the USER line
+    * ``nick``: the client sends ``PASS accountpassword`` and the account name
+      as the nickname on the NICK line
+    """
+
     def ergo_config(config: dict) -> None:
         config["accounts"]["login-via-pass-command"] = value
 
