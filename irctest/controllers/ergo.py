@@ -76,6 +76,7 @@ BASE_CONFIG = {
             "duration": "1m",
             "max-attempts": 3,
         },
+        "login-via-pass-command": "false",
     },
     "channels": {"registration": {"enabled": True}},
     "datastore": {"path": None},
