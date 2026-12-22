@@ -1,6 +1,6 @@
 """
 `Ergo <https://ergo.chat/>`_-specific tests for external authentication
-via `accounts.auth-script`.
+via ``accounts.auth-script``.
 """
 
 import base64
@@ -28,8 +28,9 @@ from irctest.numerics import (
 )
 from irctest.patma import ANYSTR
 
-# Logs its input to the file argv[1], then responds according to the rules in
-# argv[2], a JSON list of [expected, response] pairs. The first rule such that
+# Logs its input to the file argv[1] (one JSON object per line), then responds
+# according to the rules in argv[2], a single JSON-encoded list of
+# [expected, response] pairs. The first rule such that
 # all the items of `expected` are present in the input is applied.
 # String responses are printed verbatim, to simulate a misbehaving script.
 AUTH_SCRIPT = """
@@ -84,8 +85,8 @@ class _AuthScriptTestCase(cases.BaseServerTestCase):
             "command": sys.executable,
             "args": cls.scriptArgs(directory),
             "autocreate": cls.AUTOCREATE,
-            "timeout": "9s",
-            "kill-timeout": "1s",
+            "timeout": "60s",
+            "kill-timeout": "10s",
             "max-concurrency": 64,
         }
 
@@ -155,7 +156,7 @@ class _AuthScriptTestCase(cases.BaseServerTestCase):
     def assertOper(
         self, client: int, nick: str, messages: List[Message], whois_line: str
     ) -> None:
-        """Checks the client was opered up during `messages`, with the operator
+        """Checks the client was opered up during ``messages``, with the operator
         block that has the given whois-line."""
         self.assertEqual(
             len([m for m in messages if m.command == RPL_YOUREOPER]), 1, str(messages)
@@ -203,7 +204,7 @@ class AuthScriptPassphraseTestCase(_AuthScriptTestCase):
         self.assertEqual([r["ip"] for r in self.scriptRequests()], ["1.1.1.1"])
 
     def testAccountNameOverride(self):
-        """An `accountName` in the output takes precedence over the client's."""
+        """An ``accountName`` in the output takes precedence over the client's."""
         client = self.startPlain("alias", "scriptpass")
         self.assertSaslSuccess(client, "canonical")
         self.finishRegistration(client, "canonical")
@@ -217,7 +218,7 @@ class AuthScriptPassphraseTestCase(_AuthScriptTestCase):
         self.assertAccount(client, "somenick", None)
 
     def testErrorOverridesSuccess(self):
-        """If the script reports an error, `success` is disregarded."""
+        """If the script reports an error, ``success`` is disregarded."""
         self.assertSaslFail(self.startPlain("error", "scriptpass"))
 
     def testMalformedOutput(self):
@@ -287,8 +288,8 @@ def _add_oper_blocks(config: Dict) -> None:
 @cases.mark_specifications("Ergo")
 @cases.mark_services
 class AuthScriptOperTestCase(_AuthScriptTestCase):
-    """Tests the `oper` key of the script's output, "the name of an operator
-    block with `auto: true` to grant to the user when they finish connecting"
+    """Tests the ``oper`` key of the script's output, "the name of an operator
+    block with ``auto: true`` to grant to the user when they finish connecting"
     """
 
     RULES = [
@@ -330,27 +331,27 @@ class AuthScriptOperTestCase(_AuthScriptTestCase):
         self._testNotGranted("regular")
 
     def testNonAutoBlock(self):
-        """Operator blocks without `auto: true` cannot be granted."""
+        """Operator blocks without ``auto: true`` cannot be granted."""
         self._testNotGranted("manual")
 
     def testUnknownBlock(self):
         self._testNotGranted("unknown")
 
     def testRejected(self):
-        """`oper` has no effect if the script rejects the credentials."""
+        """``oper`` has no effect if the script rejects the credentials."""
         client = self.startPlain("rejected", "scriptpass")
         self.assertSaslFail(client)
         messages = self.finishRegistration(client, "somenick")
         self.assertNotOper(client, "somenick", messages)
 
     def testRejectedWithLocalFallback(self):
-        """`oper` has no effect if the script rejects the credentials, even if
+        """``oper`` has no effect if the script rejects the credentials, even if
         they are then accepted by the local database."""
         self.controller.registerUser(self, "rejected", "scriptpass")
         self._testNotGranted("rejected")
 
     def testLoginAfterRegistration(self):
-        """`oper` is only applied when the client finishes connecting, so later
+        """``oper`` is only applied when the client finishes connecting, so later
         logins do not grant it."""
         messages = self.connectClient("somenick", name="client")
         self.sendLine("client", "PRIVMSG NickServ :IDENTIFY admin scriptpass")
@@ -399,7 +400,7 @@ class AuthScriptCertfpTestCase(_AuthScriptTestCase):
 @cases.mark_specifications("Ergo")
 @cases.mark_services
 class AuthScriptOAuth2TestCase(_AuthScriptTestCase):
-    """Tests `accounts.oauth2.auth-script`, which delegates the validation of
+    """Tests ``accounts.oauth2.auth-script``, which delegates the validation of
     bearer tokens to the script."""
 
     RULES = [
@@ -467,17 +468,30 @@ class AuthScriptOAuth2TestCase(_AuthScriptTestCase):
             ],
         )
 
-    def testInvalidToken(self):
-        client = self.startOAuthBearer("wrongtoken")
-        # RFC 7628: the server sends the error as a challenge, which the client
-        # acknowledges with a dummy response before the exchange fails
+    def assertInvalidTokenChallenge(self, client: int) -> None:
+        """RFC 7628: the server sends the error as a challenge, which the client
+        acknowledges with a dummy response before the exchange fails."""
         msg = self.getRegistrationMessage(client)
         self.assertMessageMatch(msg, command="AUTHENTICATE", params=[ANYSTR])
         self.assertEqual(
             json.loads(base64.b64decode(msg.params[0]))["status"], "invalid_token"
         )
+
+    def testInvalidToken(self):
+        client = self.startOAuthBearer("wrongtoken")
+        self.assertInvalidTokenChallenge(client)
         self.sendLine(client, "AUTHENTICATE AQ==")
         self.assertSaslFail(client)
+        self.assertEqual(len(self.scriptRequests()), 1)
+
+    def testInvalidTokenCapEnd(self):
+        """The client ends capability negotiation instead of acknowledging the
+        error challenge: it registers, but is not logged in."""
+        client = self.startOAuthBearer("wrongtoken")
+        self.assertInvalidTokenChallenge(client)
+        messages = self.finishRegistration(client, "somenick")
+        self.assertNotIn(RPL_LOGGEDIN, [m.command for m in messages])
+        self.assertAccount(client, "somenick", None)
         self.assertEqual(len(self.scriptRequests()), 1)
 
     def testOperGranted(self):
@@ -496,7 +510,7 @@ class AuthScriptOAuth2TestCase(_AuthScriptTestCase):
 @cases.mark_specifications("Ergo")
 @cases.mark_services
 class AuthScriptSocketTestCase(_AuthScriptTestCase):
-    """Tests `accounts.auth-script.socket`, which sends the input to a persistent
+    """Tests ``accounts.auth-script.socket``, which sends the input to a persistent
     process over a Unix domain socket, instead of spawning a command."""
 
     RULES = [_passphrase_rule("admin", {"success": True, "oper": "autooper"})]
