@@ -156,6 +156,11 @@ class OperTestCase(cases.BaseServerTestCase):
         # Check that the mode was actually removed
         self.assertNotIn("o", self._getUserModes("baz"))
 
+    @cases.xfailIfSoftware(
+        ["Sable"],
+        "Sable does not advertise oper status in WHO: "
+        "https://github.com/Libera-Chat/sable/issues/190",
+    )
     @cases.mark_specifications("Modern")
     def testDeoperViaMode(self):
         """Test that operators can remove their own status with ``MODE <nick> -o``."""
