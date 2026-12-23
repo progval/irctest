@@ -158,7 +158,7 @@ class OperTestCase(cases.BaseServerTestCase):
 
     @cases.xfailIfSoftware(
         ["Sable"],
-        "Sable does not advertise oper status in WHO: "
+        "Not yet implemented in Sable: "
         "https://github.com/Libera-Chat/sable/issues/190",
     )
     @cases.mark_specifications("Modern")
