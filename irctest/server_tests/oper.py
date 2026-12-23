@@ -12,6 +12,7 @@ from irctest.numerics import (
     ERR_NEEDMOREPARAMS,
     ERR_NOOPERHOST,
     ERR_PASSWDMISMATCH,
+    RPL_UMODEIS,
     RPL_YOUREOPER,
 )
 from irctest.patma import ANYSTR
@@ -113,3 +114,54 @@ class OperTestCase(cases.BaseServerTestCase):
 
         # Ensure RPL_YOUREOPER was NOT sent
         self._assertNumericsNotPresent(messages, [RPL_YOUREOPER])
+
+    def _getUserModes(self, client):
+        """Query the client's own user modes, returning the RPL_UMODEIS modestring."""
+        self.sendLine(client, f"MODE {client}")
+        replies = [m for m in self.getMessages(client) if m.command == RPL_UMODEIS]
+        self.assertEqual(len(replies), 1, msg="Expected exactly one RPL_UMODEIS")
+        self.assertGreaterEqual(len(replies[0].params), 2)
+        self.assertEqual(replies[0].params[0], client)
+        return replies[0].params[1]
+
+    def _testDeoper(self, command):
+        """Oper up, send ``command``, and check that operator status was removed."""
+        self.connectClient("baz", name="baz")
+        self.sendLine("baz", "OPER operuser operpassword")
+        self._assertNumericsPresent(self.getMessages("baz"), [RPL_YOUREOPER], "baz")
+        self.assertIn("o", self._getUserModes("baz"))
+
+        self.sendLine("baz", command)
+        messages = self.getMessages("baz")
+
+        # Check that the user is notified of the removal of +o. Other modes may be
+        # removed at the same time (e.g. oper-only modes, or the snomask), either
+        # in the same MODE message or in separate ones.
+        removed_modes = set()
+        for msg in messages:
+            if msg.command != "MODE":
+                continue
+            self.assertGreaterEqual(len(msg.params), 2)
+            self.assertEqual(msg.params[0], "baz")
+            sign = None
+            for char in msg.params[1]:
+                if char in "+-":
+                    sign = char
+                elif sign == "-":
+                    removed_modes.add(char)
+        self.assertIn(
+            "o", removed_modes, msg=f"Expected a MODE message with -o after {command}"
+        )
+
+        # Check that the mode was actually removed
+        self.assertNotIn("o", self._getUserModes("baz"))
+
+    @cases.mark_specifications("Modern")
+    def testDeoperViaMode(self):
+        """Test that operators can remove their own status with ``MODE <nick> -o``."""
+        self._testDeoper("MODE baz -o")
+
+    @cases.mark_specifications("Ergo")
+    def testDeoperCommand(self):
+        """Test Ergo's ``DEOPER``, which is equivalent to ``MODE <nick> -o``."""
+        self._testDeoper("DEOPER")
