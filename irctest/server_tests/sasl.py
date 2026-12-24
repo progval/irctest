@@ -26,8 +26,8 @@ class RegistrationTestCase(cases.BaseServerTestCase):
     def testRegistration(self):
         self.controller.registerUser(self, "testuser", "mypassword")
 
-class BaseSaslTestCase(cases.BaseServerTestCase):
 
+class BaseSaslTestCase(cases.BaseServerTestCase):
     def confirmSuccessfulAuth(self):
         # TODO: check username/etc in this as well, so we can apply it to other tests
         m1 = self.getRegistrationMessage(1, ignore_cap_new=True)
@@ -48,6 +48,7 @@ class BaseSaslTestCase(cases.BaseServerTestCase):
             fail_msg="Expected 903 (RPL_SASLSUCCESS) after successful "
             "login, but got: {msg}",
         )
+
 
 @cases.mark_services
 class SaslTestCase(BaseSaslTestCase):
