@@ -55,8 +55,8 @@ BASE_CONFIG = {
     },
     "accounts": {
         "authentication-enabled": True,
-        "enable-scram": False,
-        "advertise-scram": False,
+        "enable-scram": True,
+        "advertise-scram": True,
         "multiclient": {
             "allowed-by-default": True,
             "enabled": True,
