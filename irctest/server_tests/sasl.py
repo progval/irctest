@@ -26,9 +26,31 @@ class RegistrationTestCase(cases.BaseServerTestCase):
     def testRegistration(self):
         self.controller.registerUser(self, "testuser", "mypassword")
 
+class BaseSaslTestCase(cases.BaseServerTestCase):
+
+    def confirmSuccessfulAuth(self):
+        # TODO: check username/etc in this as well, so we can apply it to other tests
+        m1 = self.getRegistrationMessage(1, ignore_cap_new=True)
+        m2 = self.getRegistrationMessage(1, ignore_cap_new=True)
+        if m1.command == RPL_SASLSUCCESS and m2.command == RPL_LOGGEDIN:
+            # Seems to happen only for Solanum with Anope.
+            # Order is not guaranteed by the spec so this is fine
+            (m1, m2) = (m2, m1)
+        self.assertMessageMatch(
+            m1,
+            command=RPL_LOGGEDIN,
+            fail_msg="Expected 900 (RPL_LOGGEDIN) after successful "
+            "login, but got: {msg}",
+        )
+        self.assertMessageMatch(
+            m2,
+            command=RPL_SASLSUCCESS,
+            fail_msg="Expected 903 (RPL_SASLSUCCESS) after successful "
+            "login, but got: {msg}",
+        )
 
 @cases.mark_services
-class SaslTestCase(cases.BaseServerTestCase):
+class SaslTestCase(BaseSaslTestCase):
     @cases.mark_specifications("IRCv3")
     @cases.skipUnlessHasMechanism("PLAIN")
     def testPlain(self):
@@ -406,27 +428,6 @@ class SaslTestCase(cases.BaseServerTestCase):
             fail_msg="Server did not complain about 400kB-long auth string: {msg}",
         )
 
-    def confirmSuccessfulAuth(self):
-        # TODO: check username/etc in this as well, so we can apply it to other tests
-        m1 = self.getRegistrationMessage(1, ignore_cap_new=True)
-        m2 = self.getRegistrationMessage(1, ignore_cap_new=True)
-        if m1.command == RPL_SASLSUCCESS and m2.command == RPL_LOGGEDIN:
-            # Seems to happen only for Solanum with Anope.
-            # Order is not guaranteed by the spec so this is fine
-            (m1, m2) = (m2, m1)
-        self.assertMessageMatch(
-            m1,
-            command=RPL_LOGGEDIN,
-            fail_msg="Expected 900 (RPL_LOGGEDIN) after successful "
-            "login, but got: {msg}",
-        )
-        self.assertMessageMatch(
-            m2,
-            command=RPL_SASLSUCCESS,
-            fail_msg="Expected 903 (RPL_SASLSUCCESS) after successful "
-            "login, but got: {msg}",
-        )
-
     # TODO: add a test for when the length of the authstring is greater than 800.
     # I don't know how to do it, because it would make the registration
     # message's length too big for it to be valid.
@@ -482,113 +483,6 @@ class SaslTestCase(cases.BaseServerTestCase):
     # TODO: add a test for when the length of the authstring is 800.
     # I don't know how to do it, because it would make the registration
     # message's length too big for it to be valid.
-
-    @cases.mark_specifications("IRCv3")
-    @cases.skipUnlessHasMechanism("SCRAM-SHA-256")
-    def testScramSha256Success(self):
-        self.controller.registerUser(self, "Scramtest", "sesame")
-
-        self.addClient()
-        self.sendLine(1, "CAP LS 302")
-        capabilities = self.getCapLs(1)
-        self.assertIn(
-            "sasl",
-            capabilities,
-            fail_msg="Does not have SASL as the controller claims.",
-        )
-        if capabilities["sasl"] is not None:
-            self.assertIn(
-                "SCRAM-SHA-256",
-                capabilities["sasl"],
-                fail_msg="Does not have SCRAM-SHA-256 mechanism as the "
-                "controller claims",
-            )
-        self.requestCapabilities(1, ["sasl"], skip_if_cap_nak=False)
-
-        self.sendLine(1, "AUTHENTICATE SCRAM-SHA-256")
-        m = self.getRegistrationMessage(1)
-        self.assertMessageMatch(
-            m,
-            command="AUTHENTICATE",
-            params=["+"],
-            fail_msg="Sent “AUTHENTICATE SCRAM-SHA-256”, expected "
-            "“AUTHENTICATE +” as a response, but got: {msg}",
-        )
-
-        authenticator = scram.SCRAMClientAuthenticator("SHA-256", False)
-        first_message = authenticator.start(
-            {
-                "username": "Scramtest",
-                "password": "sesame",
-            }
-        )
-        self.sendLine(
-            1, "AUTHENTICATE " + base64.b64encode(first_message).decode("ascii")
-        )
-        m = self.getRegistrationMessage(1)
-        self.assertMessageMatch(m, command="AUTHENTICATE")
-        second_message = authenticator.challenge(base64.b64decode(m.params[0]))
-        self.sendLine(
-            1, "AUTHENTICATE " + base64.b64encode(second_message).decode("ascii")
-        )
-        m = self.getRegistrationMessage(1)
-        self.assertMessageMatch(m, command="AUTHENTICATE")
-        # test the server's attempt to authenticate to us:
-        result = authenticator.finish(base64.b64decode(m.params[0]))
-        self.assertEqual(result["username"], "Scramtest")
-        self.sendLine(1, "AUTHENTICATE +")
-        self.confirmSuccessfulAuth()
-
-    @cases.mark_specifications("IRCv3")
-    @cases.skipUnlessHasMechanism("SCRAM-SHA-256")
-    def testScramSha256Failure(self):
-        self.controller.registerUser(self, "Scramtest", "sesame")
-
-        self.addClient()
-        self.sendLine(1, "CAP LS 302")
-        capabilities = self.getCapLs(1)
-        self.assertIn(
-            "sasl",
-            capabilities,
-            fail_msg="Does not have SASL as the controller claims.",
-        )
-        if capabilities["sasl"] is not None:
-            self.assertIn(
-                "SCRAM-SHA-256",
-                capabilities["sasl"],
-                fail_msg="Does not have SCRAM-SHA-256 mechanism as the "
-                "controller claims",
-            )
-        self.requestCapabilities(1, ["sasl"], skip_if_cap_nak=False)
-
-        self.sendLine(1, "AUTHENTICATE SCRAM-SHA-256")
-        m = self.getRegistrationMessage(1)
-        self.assertMessageMatch(
-            m,
-            command="AUTHENTICATE",
-            params=["+"],
-            fail_msg="Sent “AUTHENTICATE SCRAM-SHA-256”, expected "
-            "“AUTHENTICATE +” as a response, but got: {msg}",
-        )
-
-        authenticator = scram.SCRAMClientAuthenticator("SHA-256", False)
-        first_message = authenticator.start(
-            {
-                "username": "Scramtest",
-                "password": "millet",
-            }
-        )
-        self.sendLine(
-            1, "AUTHENTICATE " + base64.b64encode(first_message).decode("ascii")
-        )
-        m = self.getRegistrationMessage(1)
-        self.assertMessageMatch(m, command="AUTHENTICATE")
-        second_message = authenticator.challenge(base64.b64decode(m.params[0]))
-        self.sendLine(
-            1, "AUTHENTICATE " + base64.b64encode(second_message).decode("ascii")
-        )
-        m = self.getRegistrationMessage(1)
-        self.assertMessageMatch(m, command=ERR_SASLFAIL)
 
     @cases.mark_specifications("IRCv3")
     @cases.skipUnlessHasMechanism("PLAIN")
@@ -1168,3 +1062,124 @@ class SaslTestCase(cases.BaseServerTestCase):
         )
         self.sendLine(1, "AUTHENTICATE amlsbGVzAGppbGxlcwBzZXNhbWU=")
         self.confirmSuccessfulAuth()
+
+
+@cases.mark_services
+class SaslScramTestCase(BaseSaslTestCase):
+    @staticmethod
+    def config() -> cases.TestCaseControllerConfig:
+        return cases.TestCaseControllerConfig(
+            ergo_config=lambda config: config["accounts"].update(
+                {
+                    "enable-scram": True,
+                    "advertise-scram": True,
+                }
+            )
+        )
+
+    @cases.mark_specifications("IRCv3")
+    @cases.skipUnlessHasMechanism("SCRAM-SHA-256")
+    def testScramSha256Success(self):
+        self.controller.registerUser(self, "Scramtest", "sesame")
+
+        self.addClient()
+        self.sendLine(1, "CAP LS 302")
+        capabilities = self.getCapLs(1)
+        self.assertIn(
+            "sasl",
+            capabilities,
+            fail_msg="Does not have SASL as the controller claims.",
+        )
+        if capabilities["sasl"] is not None:
+            self.assertIn(
+                "SCRAM-SHA-256",
+                capabilities["sasl"],
+                fail_msg="Does not have SCRAM-SHA-256 mechanism as the "
+                "controller claims",
+            )
+        self.requestCapabilities(1, ["sasl"], skip_if_cap_nak=False)
+
+        self.sendLine(1, "AUTHENTICATE SCRAM-SHA-256")
+        m = self.getRegistrationMessage(1)
+        self.assertMessageMatch(
+            m,
+            command="AUTHENTICATE",
+            params=["+"],
+            fail_msg="Sent “AUTHENTICATE SCRAM-SHA-256”, expected "
+            "“AUTHENTICATE +” as a response, but got: {msg}",
+        )
+
+        authenticator = scram.SCRAMClientAuthenticator("SHA-256", False)
+        first_message = authenticator.start(
+            {
+                "username": "Scramtest",
+                "password": "sesame",
+            }
+        )
+        self.sendLine(
+            1, "AUTHENTICATE " + base64.b64encode(first_message).decode("ascii")
+        )
+        m = self.getRegistrationMessage(1)
+        self.assertMessageMatch(m, command="AUTHENTICATE")
+        second_message = authenticator.challenge(base64.b64decode(m.params[0]))
+        self.sendLine(
+            1, "AUTHENTICATE " + base64.b64encode(second_message).decode("ascii")
+        )
+        m = self.getRegistrationMessage(1)
+        self.assertMessageMatch(m, command="AUTHENTICATE")
+        # test the server's attempt to authenticate to us:
+        result = authenticator.finish(base64.b64decode(m.params[0]))
+        self.assertEqual(result["username"], "Scramtest")
+        self.sendLine(1, "AUTHENTICATE +")
+        self.confirmSuccessfulAuth()
+
+    @cases.mark_specifications("IRCv3")
+    @cases.skipUnlessHasMechanism("SCRAM-SHA-256")
+    def testScramSha256Failure(self):
+        self.controller.registerUser(self, "Scramtest", "sesame")
+
+        self.addClient()
+        self.sendLine(1, "CAP LS 302")
+        capabilities = self.getCapLs(1)
+        self.assertIn(
+            "sasl",
+            capabilities,
+            fail_msg="Does not have SASL as the controller claims.",
+        )
+        if capabilities["sasl"] is not None:
+            self.assertIn(
+                "SCRAM-SHA-256",
+                capabilities["sasl"],
+                fail_msg="Does not have SCRAM-SHA-256 mechanism as the "
+                "controller claims",
+            )
+        self.requestCapabilities(1, ["sasl"], skip_if_cap_nak=False)
+
+        self.sendLine(1, "AUTHENTICATE SCRAM-SHA-256")
+        m = self.getRegistrationMessage(1)
+        self.assertMessageMatch(
+            m,
+            command="AUTHENTICATE",
+            params=["+"],
+            fail_msg="Sent “AUTHENTICATE SCRAM-SHA-256”, expected "
+            "“AUTHENTICATE +” as a response, but got: {msg}",
+        )
+
+        authenticator = scram.SCRAMClientAuthenticator("SHA-256", False)
+        first_message = authenticator.start(
+            {
+                "username": "Scramtest",
+                "password": "millet",
+            }
+        )
+        self.sendLine(
+            1, "AUTHENTICATE " + base64.b64encode(first_message).decode("ascii")
+        )
+        m = self.getRegistrationMessage(1)
+        self.assertMessageMatch(m, command="AUTHENTICATE")
+        second_message = authenticator.challenge(base64.b64decode(m.params[0]))
+        self.sendLine(
+            1, "AUTHENTICATE " + base64.b64encode(second_message).decode("ascii")
+        )
+        m = self.getRegistrationMessage(1)
+        self.assertMessageMatch(m, command=ERR_SASLFAIL)
