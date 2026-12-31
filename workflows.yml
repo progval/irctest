@@ -27,7 +27,7 @@ software:
         name: Hybrid
         repository: ircd-hybrid/ircd-hybrid
         refs:
-            stable: "8.2.39"
+            stable: "8.2.47"
             release: null
             devel: "8.2.x"
             devel_release: null
@@ -79,17 +79,15 @@ software:
         refs:
             # Actually Solanum doesn't have releases; so we just bump this
             # commit hash from time to time
-            stable: eb62eb9cab93ce0519c0ca2c8fa10e688054434d
+            stable: 2f67280c53ffb98b8a02d9a24cffeed212b2673f
             release: null
             devel: main
             devel_release: null
         path: solanum
         separate_build_job: true
         build_script: |
-            ./autogen.sh
-            ./configure --prefix=$HOME/.local/ --enable-fhs-paths
-            make
-            make install
+          meson setup build/ --prefix $HOME/.local/ -Dfhs_paths=true -Dbuildtype=debug
+          meson install -C build/
 
     #############################
     # Other servers:

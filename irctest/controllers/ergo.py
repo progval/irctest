@@ -55,6 +55,7 @@ BASE_CONFIG = {
     },
     "accounts": {
         "authentication-enabled": True,
+        "enable-scram": True,
         "advertise-scram": True,
         "multiclient": {
             "allowed-by-default": True,
@@ -76,6 +77,7 @@ BASE_CONFIG = {
             "duration": "1m",
             "max-attempts": 3,
         },
+        "login-via-pass-command": "false",
     },
     "channels": {"registration": {"enabled": True}},
     "datastore": {"path": None},
@@ -160,7 +162,7 @@ def hash_password(password: Union[str, bytes]) -> str:
 class ErgoController(BaseServerController, DirectoryBasedController):
     software_name = "Ergo"
     _port_wait_interval = 0.01
-    supported_sasl_mechanisms = {"PLAIN", "SCRAM-SHA-256"}
+    supported_sasl_mechanisms = {"PLAIN", "EXTERNAL", "SCRAM-SHA-256"}
     supports_sts = True
     extban_mute_char = "m"
 
@@ -266,7 +268,9 @@ class ErgoController(BaseServerController, DirectoryBasedController):
         if ssl:
             self.key_path = self.directory / "ssl.key"
             self.pem_path = self.directory / "ssl.pem"
-            listener_conf = {"tls": {"cert": self.pem_path, "key": self.key_path}}
+            listener_conf = {
+                "tls": {"cert": str(self.pem_path), "key": str(self.key_path)}
+            }
         config["server"]["listeners"][bind_address] = listener_conf  # type: ignore
 
         if websocket_hostname and websocket_port:
