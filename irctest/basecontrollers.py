@@ -396,7 +396,11 @@ class BaseServerController(_BaseController):
                 # Make sure the server properly processes the disconnect.
                 # Otherwise, it may still count it in LUSER and fail tests in
                 # test_lusers.py (eg. this happens with Charybdis 3.5.0)
-                c.sendall(b"QUIT :chkport\r\n")
+                #
+                # This must be at least 16 bytes long: Ergo listeners that require
+                # a PROXY header read that much before rejecting an invalid one,
+                # so we would time out waiting for a response to a shorter line.
+                c.sendall(b"QUIT :chkport.\r\n")
                 data = b""
                 try:
                     while b"chkport" not in data and b"ERROR" not in data:
