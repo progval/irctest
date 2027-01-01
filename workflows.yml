@@ -354,8 +354,8 @@ software:
         path: anope
         refs:
             stable: "2.0.20"
-            release: "2.1.24"
-            devel: "2.1"
+            release: null
+            devel: "2.2"
             devel_release: "2.0"
         build_script: |
             sudo apt-get install ninja-build --no-install-recommends
