@@ -7,6 +7,7 @@ The WHOSWAS command  (`RFC 1459
 TODO: cross-reference Modern
 """
 
+import re
 import time
 import unittest
 
@@ -25,6 +26,34 @@ from irctest.patma import ANYSTR, StrRe
 
 
 class WhowasTestCase(cases.BaseServerTestCase):
+    def _getWhowasReply(self, client, whowas_command, expected_ident):
+        """
+        Sends the WHOWAS command and returns the reply.
+
+        Servers may close the socket of a quitting client before they record it in
+        the WHOWAS history, so this repeats the command until the reply includes an
+        entry with the expected ident. If that never happens, returns the last reply,
+        so the caller's assertions can report what is wrong with it.
+        """
+        ident_re = re.compile("~?" + re.escape(expected_ident))
+
+        for attempt in range(50):
+            if attempt > 0:
+                time.sleep(0.1)
+
+            self.sendLine(client, whowas_command)
+            messages = self.getMessages(client)
+
+            if any(
+                m.command == RPL_WHOWASUSER
+                and len(m.params) > 2
+                and ident_re.fullmatch(m.params[2])
+                for m in messages
+            ):
+                break
+
+        return messages
+
     @cases.mark_specifications("RFC1459", "RFC2812")
     def testWhowasNumerics(self):
         """
@@ -40,13 +69,7 @@ class WhowasTestCase(cases.BaseServerTestCase):
         except ConnectionClosed:
             pass
 
-        self.sendLine(1, "WHOWAS nick2")
-
-        messages = []
-        for _ in range(10):
-            messages.extend(self.getMessages(1))
-            if RPL_ENDOFWHOWAS in (m.command for m in messages):
-                break
+        messages = self._getWhowasReply(1, "WHOWAS nick2", expected_ident="username")
 
         last_message = messages.pop()
 
@@ -110,12 +133,7 @@ class WhowasTestCase(cases.BaseServerTestCase):
             pass
 
         self.sendLine(1, "WHOWAS nick2")
-
-        messages = []
-        for _ in range(10):
-            messages.extend(self.getMessages(1))
-            if RPL_ENDOFWHOWAS in (m.command for m in messages):
-                break
+        messages = self.getMessages(1)
 
         last_message = messages.pop()
 
@@ -153,12 +171,7 @@ class WhowasTestCase(cases.BaseServerTestCase):
         except ConnectionClosed:
             pass
 
-        if self.controller.software_name == "Sable":
-            time.sleep(1)  # may take a little while to record the historical user
-
-        self.sendLine(1, whowas_command)
-
-        messages = self.getMessages(1)
+        messages = self._getWhowasReply(1, whowas_command, expected_ident="ident3")
 
         # nick2 with ident3
         self.assertMessageMatch(
