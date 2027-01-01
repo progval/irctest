@@ -1105,6 +1105,91 @@ class ChathistoryTestCase(_BaseChathistoryTests):
         """does nothing"""
         pass
 
+    @pytest.mark.private_chathistory
+    @skip_ngircd
+    def testBackslashInNick(self):
+        """Nicks containing backslashes have their own DM history.
+
+        Regression test for GHSA-gj74-f57v-5w48: Ergo's PostgreSQL backend
+        interpreted backslash escapes in nicks and channel names."""
+        alice = random_name("alice")
+        mallory = "\\141" + alice[1:]  # \141 is an octal escape for "a"
+        bob = random_name("bob")
+        for nick in (alice, mallory, bob):
+            self.controller.registerUser(self, nick, "sesame")
+        for nick in (alice, mallory, bob):
+            self.connectClient(
+                nick,
+                name=nick,
+                capabilities=[
+                    "message-tags",
+                    "server-time",
+                    "echo-message",
+                    "batch",
+                    "labeled-response",
+                    "sasl",
+                    CHATHISTORY_CAP,
+                ],
+                password="sesame",
+                skip_if_cap_nak=True,
+            )
+            self.getMessages(nick)
+
+        self.sendLine(alice, f"PRIVMSG {bob} :from alice")
+        (alice_echo,) = self.getMessages(alice)
+        self.sendLine(mallory, f"PRIVMSG {bob} :from mallory")
+        (mallory_echo,) = self.getMessages(mallory)
+        self.getMessages(bob)
+
+        for user, target, echo in [
+            (alice, bob, alice_echo),
+            (mallory, bob, mallory_echo),
+            (bob, alice, alice_echo),
+            (bob, mallory, mallory_echo),
+        ]:
+            self.sendLine(user, f"CHATHISTORY LATEST {target} * 10")
+            self.assertEqual(
+                self.validate_chathistory_batch(user, target),
+                [echo.to_history_message()],
+            )
+
+    @skip_ngircd
+    def testBackslashInChannelName(self):
+        """Channels whose names contain backslashes have their own history.
+
+        Regression test for GHSA-gj74-f57v-5w48, see testBackslashInNick."""
+        channel = random_name("#chan")
+        escaped_channel = "#\\143" + channel[2:]  # \143 is an octal escape for "c"
+        self.connectClient(
+            "alice",
+            name="alice",
+            capabilities=[
+                "message-tags",
+                "server-time",
+                "echo-message",
+                "batch",
+                "labeled-response",
+                "sasl",
+                CHATHISTORY_CAP,
+            ],
+            skip_if_cap_nak=True,
+        )
+        self.joinChannel("alice", channel)
+        self.joinChannel("alice", escaped_channel)
+        self.getMessages("alice")
+
+        self.sendLine("alice", f"PRIVMSG {channel} :to channel")
+        (echo,) = self.getMessages("alice")
+        self.sendLine("alice", f"PRIVMSG {escaped_channel} :to escaped channel")
+        (escaped_echo,) = self.getMessages("alice")
+
+        for target, expected in [(channel, echo), (escaped_channel, escaped_echo)]:
+            self.sendLine("alice", f"CHATHISTORY LATEST {target} * 10")
+            self.assertEqual(
+                self.validate_chathistory_batch("alice", target),
+                [expected.to_history_message()],
+            )
+
 
 assert {f"_validate_chathistory_{cmd}" for cmd in SUBCOMMANDS} == {
     meth_name
